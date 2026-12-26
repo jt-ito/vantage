@@ -1,0 +1,4 @@
+Vantage keeps its settings in this folder, because it sits next to
+vantage.exe. Copy the whole Vantage folder to take them with you.
+
+Without this folder, Vantage uses your Windows user account instead.

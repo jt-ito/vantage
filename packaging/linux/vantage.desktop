@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Vantage
+Comment=Processes, system monitor and disk usage
+Exec=vantage
+Icon=vantage
+Categories=Utility;System;FileTools;
+Terminal=false

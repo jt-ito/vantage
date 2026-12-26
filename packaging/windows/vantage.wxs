@@ -1,0 +1,70 @@
+<!--
+  Per-user MSI (no admin rights needed).
+  Build (WiX 5):  wix build packaging/windows/vantage.wxs -arch x64
+                  -d Version=2.6.1 -d ExePath=target\release\vantage.exe
+                  -d ComPath=vantage.com -o Vantage-Windows.msi
+  ComPath is the headless build (without the "gui" feature), a console
+  program: typed in a terminal, `vantage` finds it first and it runs the
+  .exe with the terminal attached (see console_shim in src/main.rs).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Vantage"
+           Manufacturer="Vantage"
+           Version="$(Version)"
+           UpgradeCode="d0ae5344-fc36-4c75-93f1-be5d13639cc8"
+           Scope="perUser"
+           Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Vantage is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon" SourceFile="assets\icon\Vantage.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Vantage">
+          <Component Id="MainExecutable" Guid="cb533c4b-13d2-4147-a87c-226d646a5b02">
+            <File Id="VantageExe" Name="vantage.exe" Source="$(ExePath)" />
+            <RegistryValue Root="HKCU" Key="Software\Vantage" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+            <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+            <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+          </Component>
+          <!-- The `vantage` command: the console shim, and this folder on the user's PATH -->
+          <Component Id="CommandLine" Guid="da1afc81-eab8-453a-8c12-54d735162c08">
+            <File Id="VantageCom" Name="vantage.com" Source="$(ComPath)" />
+            <Environment Id="UserPath" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="no" Permanent="no" />
+            <RegistryValue Root="HKCU" Key="Software\Vantage" Name="CommandLine" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <!-- "Scan with Vantage", added by the app when turned on in Settings -->
+          <Component Id="FolderMenuCleanup" Guid="98615bfc-9084-41fd-a115-3100f38da3d2">
+            <RemoveRegistryKey Id="RemoveDirMenu" Root="HKCU" Key="Software\Classes\Directory\shell\Vantage" Action="removeOnUninstall" />
+            <RemoveRegistryKey Id="RemoveDirBgMenu" Root="HKCU" Key="Software\Classes\Directory\Background\shell\Vantage" Action="removeOnUninstall" />
+            <RemoveRegistryKey Id="RemoveDriveMenu" Root="HKCU" Key="Software\Classes\Drive\shell\Vantage" Action="removeOnUninstall" />
+            <RegistryValue Root="HKCU" Key="Software\Vantage" Name="FolderMenuCleanup" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="6550ec9f-a32a-4a54-84c2-c40319a81553">
+        <Shortcut Id="VantageShortcut" Name="Vantage" Description="Processes, system monitor and disk usage"
+                  Target="[INSTALLFOLDER]vantage.exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
+        <RegistryValue Root="HKCU" Key="Software\Vantage" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Vantage">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="CommandLine" />
+      <ComponentRef Id="FolderMenuCleanup" />
+    </Feature>
+
+    <!-- Offer to start the app at the end of the install -->
+    <CustomAction Id="LaunchApp" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]vantage.exe&quot;" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchApp" After="InstallFinalize" Condition="NOT Installed AND UILevel &gt; 2" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>
