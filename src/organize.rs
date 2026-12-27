@@ -1,5 +1,6 @@
 //! Folder organizer: proposes where the loose files of a folder should go,
-//! moves the ones the user keeps ticked, and can put them back.
+//! moves the ones the user keeps ticked, and can put them back, from its own
+//! history or from a log file.
 //! Subfolders are never moved; nothing is ever deleted or overwritten.
 
 use crate::dupes::hash;
@@ -17,11 +18,46 @@ pub struct Move {
     pub on: bool,
 }
 
+/// What one run did: (where a file was, where it went).
 #[derive(Serialize, Deserialize, Default)]
 pub struct Log {
     moves: Vec<(PathBuf, PathBuf)>,
     /// Folders that did not exist before, outermost first.
     made: Vec<PathBuf>,
+    /// Bytes of each file, to notice one that changed since.
+    #[serde(default)]
+    sizes: Vec<u64>,
+}
+
+/// A log that was read, ready to be looked at or reverted.
+pub struct Record {
+    file: PathBuf,
+    pub root: PathBuf,
+    log: Log,
+    /// One of the app's own, which shrinks as its files go back. A file the
+    /// user attached is only read.
+    ours: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum State {
+    Ready,
+    /// Still there, but not the size it was.
+    Changed,
+    /// Already where it came from.
+    Back,
+    /// Moved or deleted since.
+    Gone,
+    /// Another file has the old name.
+    Taken,
+}
+
+#[derive(Clone)]
+pub struct Back {
+    pub from: PathBuf,
+    pub to: PathBuf,
+    pub state: State,
+    pub on: bool,
 }
 
 const DUPES: &str = "Duplicates";
@@ -305,8 +341,8 @@ fn free(dir: &Path, file: &Path) -> PathBuf {
     to
 }
 
-fn log_file() -> Option<PathBuf> {
-    crate::settings::config_dir().map(|d| d.join("organize-undo.json"))
+fn history_dir() -> Option<PathBuf> {
+    crate::settings::config_dir().map(|d| d.join("organize-history"))
 }
 
 fn save(log: &Log, at: &Path) -> Result<(), String> {
@@ -330,57 +366,174 @@ fn run(root: &Path, moves: &[Move], at: &Path) -> Result<(usize, Vec<String>), S
         let to = free(&dir, &m.from);
         // written down first, so a crash part way can still be undone
         log.moves.push((m.from.clone(), to.clone()));
+        log.sizes.push(m.from.metadata().map_or(0, |md| md.len()));
         save(&log, at)?;
         match std::fs::rename(&m.from, &to) {
             Ok(()) => done += 1,
             Err(e) => {
                 log.moves.pop();
+                log.sizes.pop();
                 failed.push(format!("{}: {e}", name(&m.from)));
             }
         }
     }
-    save(&log, at)?;
+    if log.moves.is_empty() {
+        let _ = std::fs::remove_file(at);
+    } else {
+        save(&log, at)?;
+    }
     Ok((done, failed))
 }
 
-fn revert(at: &Path) -> Result<(usize, Vec<String>), String> {
-    let text = std::fs::read_to_string(at).map_err(|e| e.to_string())?;
-    let log: Log = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let (mut done, mut failed, mut left) = (0, Vec::new(), Vec::new());
-    for (from, to) in log.moves.iter().rev() {
-        if from.symlink_metadata().is_ok() {
-            failed.push(format!("{}: something else has that name now", name(from)));
-        } else if let Err(e) = std::fs::rename(to, from) {
-            failed.push(format!("{}: {e}", name(from)));
-        } else {
-            done += 1;
-            continue;
+/// Rows of a comma-separated file, with quoted fields.
+fn csv(text: &str) -> Vec<Vec<String>> {
+    let (mut rows, mut row, mut field, mut quoted) = (Vec::new(), Vec::new(), String::new(), false);
+    let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => field.push(chars.next().unwrap_or('"')),
+            '"' if quoted => quoted = false,
+            '"' if field.is_empty() => quoted = true,
+            ',' if !quoted => row.push(std::mem::take(&mut field)),
+            '\r' if !quoted => {}
+            '\n' if !quoted => {
+                row.push(std::mem::take(&mut field));
+                rows.push(std::mem::take(&mut row));
+            }
+            c => field.push(c),
         }
-        left.push((from.clone(), to.clone()));
     }
-    for d in log.made.iter().rev() {
-        let _ = std::fs::remove_dir(d); // only goes when empty
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        rows.push(row);
     }
-    if left.is_empty() {
-        let _ = std::fs::remove_file(at);
+    rows
+}
+
+/// A path that stays inside the folder it is joined to.
+fn inside(p: &Path) -> bool {
+    p.components().next().is_some() && p.components().all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
+/// A log of ours (.json), or a list of "old name, new place" (.csv) lying in
+/// the folder it describes. An attached file is not trusted: it may only move
+/// things around inside one folder.
+pub fn load(file: &Path) -> Result<Record, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let bad = || "This isn't a log of moves that can be put back.".to_string();
+    let (root, log) = if ext(file) == "csv" {
+        let root = file.parent().ok_or_else(bad)?.to_path_buf();
+        let mut log = Log::default();
+        // the first row names the columns
+        for row in csv(&text).iter().skip(1).filter(|r| r.iter().any(|f| !f.is_empty())) {
+            let [from, to] = row.as_slice() else { return Err(bad()) };
+            let (from, to) = (PathBuf::from(from), PathBuf::from(to));
+            if !inside(&from) || !inside(&to) {
+                return Err(bad());
+            }
+            log.moves.push((root.join(from), root.join(to)));
+        }
+        (root, log)
     } else {
-        left.reverse();
-        save(&Log { moves: left, made: log.made }, at)?;
+        let log: Log = serde_json::from_str(&text).map_err(|_| bad())?;
+        let root = log.moves.first().and_then(|m| m.0.parent()).ok_or_else(bad)?.to_path_buf();
+        let within = |p: &Path| p.strip_prefix(&root).is_ok_and(inside);
+        if !log.moves.iter().all(|(from, to)| within(from) && within(to)) || !log.made.iter().all(|d| within(d)) {
+            return Err(bad());
+        }
+        (root, log)
+    };
+    if log.moves.is_empty() {
+        return Err(bad());
     }
-    Ok((done, failed))
+    if let Some(why) = refusal(&root) {
+        return Err(why);
+    }
+    let ours = history_dir().is_some_and(|d| file.parent() == Some(&d));
+    Ok(Record { file: file.to_path_buf(), root, log, ours })
+}
+
+/// The app's own runs, newest first.
+pub fn history() -> Vec<Record> {
+    let mut files: Vec<_> = history_dir().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    // named by the time they were made
+    files.sort();
+    files.iter().rev().filter_map(|f| load(f).ok()).collect()
+}
+
+impl Record {
+    pub fn len(&self) -> usize {
+        self.log.moves.len()
+    }
+
+    /// When the files were moved, in seconds since 1970.
+    pub fn time(&self) -> i64 {
+        let named = self.file.file_stem().and_then(|s| s.to_string_lossy().parse::<i64>().ok()).filter(|_| self.ours);
+        named.map(|ms| ms / 1000).unwrap_or_else(|| self.file.metadata().map_or(0, |md| modified(&md)))
+    }
+
+    /// What can still be put back, as things are now.
+    pub fn check(&self) -> Vec<Back> {
+        let there = |p: &Path| p.symlink_metadata().ok();
+        let size = |i: usize| self.log.sizes.get(i);
+        let states = self.log.moves.iter().enumerate().map(|(i, (from, to))| {
+            let state = match (there(from), there(to)) {
+                (None, Some(md)) if size(i).is_some_and(|s| md.is_file() && md.len() != *s) => State::Changed,
+                (None, Some(_)) => State::Ready,
+                (Some(_), None) => State::Back,
+                (Some(_), Some(_)) => State::Taken,
+                (None, None) => State::Gone,
+            };
+            Back { from: from.clone(), to: to.clone(), state, on: state == State::Ready }
+        });
+        states.collect()
+    }
+
+    /// Moves the ticked files back. Never overwrites.
+    pub fn put_back(&self, rows: &[Back]) -> Result<(usize, Vec<String>), String> {
+        let (mut done, mut failed) = (0, Vec::new());
+        // the other way round from how they moved
+        for r in rows.iter().rev().filter(|r| r.on && matches!(r.state, State::Ready | State::Changed)) {
+            let moved = if r.from.symlink_metadata().is_ok() {
+                Err("something else has that name now".into())
+            } else {
+                r.from.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::rename(&r.to, &r.from)).map_err(|e| e.to_string())
+            };
+            match moved {
+                Ok(()) => {
+                    done += 1;
+                    // folders the move made; an attached list doesn't say, so any left empty
+                    for dir in r.to.ancestors().skip(1).take_while(|d| *d != self.root) {
+                        if (!self.log.made.is_empty() && !self.log.made.iter().any(|m| m == dir)) || std::fs::remove_dir(dir).is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(e) => failed.push(format!("{}: {e}", name(&r.from))),
+            }
+        }
+        if self.ours {
+            // keep only what is still away from home
+            let states = self.check();
+            let mut log = Log { made: self.log.made.clone(), ..Log::default() };
+            for (i, b) in states.iter().enumerate().filter(|(_, b)| b.state != State::Back) {
+                log.moves.push((b.from.clone(), b.to.clone()));
+                log.sizes.extend(self.log.sizes.get(i));
+            }
+            if log.moves.is_empty() {
+                std::fs::remove_file(&self.file).map_err(|e| e.to_string())?;
+            } else {
+                save(&log, &self.file)?;
+            }
+        }
+        Ok((done, failed))
+    }
 }
 
 /// Moves the ticked files. Returns how many moved and what didn't.
 pub fn apply(root: &Path, moves: &[Move]) -> Result<(usize, Vec<String>), String> {
-    run(root, moves, &log_file().ok_or("No settings folder")?)
-}
-
-pub fn can_undo() -> bool {
-    log_file().is_some_and(|f| f.exists())
-}
-
-pub fn undo() -> Result<(usize, Vec<String>), String> {
-    revert(&log_file().ok_or("No settings folder")?)
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    run(root, moves, &history_dir().ok_or("No settings folder")?.join(format!("{now}.json")))
 }
 
 #[cfg(test)]
@@ -416,15 +569,46 @@ mod tests {
         std::fs::write(root.join("half.part"), "x").unwrap();
         let moves = plan(&root).unwrap();
         assert_eq!(moves.len(), 3);
-        let log = root.join(".undo");
+        let log = root.join(".undo.json");
         assert_eq!(run(&root, &moves, &log).unwrap().0, 3);
         // the file that was there is untouched
         assert_eq!(std::fs::read_to_string(root.join("Documents/a.pdf")).unwrap(), "old");
         assert_eq!(std::fs::read_to_string(root.join("Documents/a (2).pdf")).unwrap(), "new");
         assert!(root.join("Music/song.mp3").exists() && root.join("Duplicates/song (1).mp3").exists());
-        assert_eq!(revert(&log).unwrap().0, 3);
+        let record = load(&log).unwrap();
+        let rows = record.check();
+        assert!(rows.iter().all(|r| r.state == State::Ready && r.on));
+        assert_eq!(record.put_back(&rows).unwrap().0, 3);
         assert!(root.join("a.pdf").exists() && root.join("song (1).mp3").exists());
         assert!(!root.join("Music").exists() && !root.join("Duplicates").exists() && root.join("Documents").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn reverts_what_it_can_from_an_attached_list() {
+        let root = std::env::temp_dir().join(format!("vantage-attached-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Sorted/Pack")).unwrap();
+        for f in ["Sorted/a, b.txt", "Sorted/taken.txt", "taken.txt", "home.txt"] {
+            std::fs::write(root.join(f), f).unwrap();
+        }
+        let list = root.join("_sort-log.csv");
+        let text = "\u{feff}Original,Moved to\r\n\"a, b.txt\",\"Sorted/a, b.txt\"\r\nPack,Sorted/Pack\r\ntaken.txt,Sorted/taken.txt\r\nhome.txt,Sorted/home.txt\r\nlost.txt,Sorted/lost.txt\r\n";
+        std::fs::write(&list, text).unwrap();
+        let record = load(&list).unwrap();
+        let rows = record.check();
+        let states: Vec<_> = rows.iter().map(|r| r.state).collect();
+        assert_eq!(states, [State::Ready, State::Ready, State::Taken, State::Back, State::Gone]);
+        assert_eq!(record.put_back(&rows).unwrap().0, 2);
+        assert!(root.join("a, b.txt").exists() && root.join("Pack").is_dir());
+        // the other file with that name was not replaced, and the list is left as it was
+        assert_eq!(std::fs::read_to_string(root.join("taken.txt")).unwrap(), "taken.txt");
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), text);
+        // a list may not reach outside its folder
+        for bad in ["../x.txt,Sorted/taken.txt", "x.txt,../../secret", "C:/x.txt,Sorted/taken.txt"] {
+            std::fs::write(&list, format!("a,b\n{bad}\n")).unwrap();
+            assert!(load(&list).is_err(), "{bad}");
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

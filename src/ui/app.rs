@@ -1012,6 +1012,14 @@ impl eframe::App for App {
             self.volumes_at = Instant::now();
         }
 
+        // a log of moves dropped on the Organize tab
+        if self.screen == Screen::Organize {
+            let log = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).find(|p| p.is_file()));
+            if let Some(p) = log {
+                self.organize_load(&p);
+            }
+        }
+
         // dropped folders → scan
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if let Some(p) = dropped.into_iter().find(|p| p.is_dir()) {

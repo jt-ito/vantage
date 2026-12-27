@@ -73,6 +73,11 @@ impl App {
                 self.screen = super::app::Screen::Organize;
                 self.organize.open(p.into(), ctx);
             }
+            // SQD_ORGANIZE_LOG=<file>: open a log of moves
+            if let Some(p) = std::env::var_os("SQD_ORGANIZE_LOG") {
+                self.screen = super::app::Screen::Organize;
+                self.organize_load(std::path::Path::new(&p));
+            }
             if let Ok(p) = std::env::var("SQD_SCAN") {
                 if let Some(v) = self.volumes.iter().find(|v| v.mount == p).cloned() {
                     self.start_session(Target::Volume(v));

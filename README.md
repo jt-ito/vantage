@@ -134,7 +134,9 @@ Files are compared in full. The exceptions are large photos and videos, which ar
 
 ## Organize
 
-Pick a folder, such as Downloads, and Vantage proposes a place for each loose file in it. You see every move first, untick what should stay, and can undo the last run.
+Pick a folder, such as Downloads, and Vantage proposes a place for each loose file in it. You see every move first and untick what should stay.
+
+**History** keeps every run. Open one to put its files back, or open a log file: the app's own `.json`, or a `.csv` of `original name, new place` lying in the folder it describes. Files moved, deleted or replaced since are shown and left alone, and nothing is overwritten.
 
 - **Saves from X** go to `Social Media Saves/<account>`.
 - **Existing folders are used first**: a file named after one, or with its course code (CS 101), goes there.
