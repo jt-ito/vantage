@@ -14,7 +14,7 @@ pub const HEADER_H: f32 = 48.0;
 /// Width of the minimise / maximise / close buttons at the top right.
 pub const CAPTION_W: f32 = if cfg!(target_os = "macos") { 0.0 } else { 138.0 };
 /// Width of a tab.
-const TAB_W: f32 = 94.0;
+const TAB_W: f32 = 88.0;
 const TOOLBAR_H: f32 = 56.0;
 const ROW_H: f32 = 36.0;
 const CARDS_H: f32 = 240.0;
@@ -1164,7 +1164,7 @@ impl App {
         let t = self.theme.clone();
         let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
         // as high as the bar they sit on, so they line up with its icons
-        let h = if matches!(self.screen, Screen::Processes | Screen::Performance | Screen::Home | Screen::Startup) { HEADER_H } else { self.chrome.0 * 2.0 };
+        let h = if matches!(self.screen, Screen::Processes | Screen::Performance | Screen::Home | Screen::Startup | Screen::Organize) { HEADER_H } else { self.chrome.0 * 2.0 };
         for i in 0..3 {
             let rect = Rect::from_min_size(Pos2::new(screen.right() - 46.0 * (3 - i) as f32, screen.top()), Vec2::new(46.0, h));
             let resp = ui.interact(rect, Id::new("caption").with(i), Sense::click());
@@ -1225,7 +1225,7 @@ impl App {
     }
 
     fn tabs_right(&self, screen: Rect) -> f32 {
-        let n = if cfg!(windows) { 4.0 } else { 3.0 };
+        let n = if cfg!(windows) { 5.0 } else { 4.0 };
         let w = TAB_W * n + 6.0 * (n - 1.0);
         // centred, but in a narrow window moved left, clear of the buttons on the right
         (screen.center().x + w / 2.0).min(screen.right() - CAPTION_W - 130.0)
@@ -1234,7 +1234,7 @@ impl App {
     /// Processes | Startup | Disks switcher, centred at `y`.
     pub fn tabs_ui(&mut self, ui: &mut Ui, screen: Rect, y: f32) {
         let t = self.theme.clone();
-        let tabs = [("Processes", Screen::Processes), ("Performance", Screen::Performance), ("Startup", Screen::Startup), ("Disks", Screen::Home)];
+        let tabs = [("Processes", Screen::Processes), ("Performance", Screen::Performance), ("Startup", Screen::Startup), ("Disks", Screen::Home), ("Organize", Screen::Organize)];
         // only Windows keeps a list of startup apps we can change
         let tabs: Vec<_> = tabs.into_iter().filter(|t| cfg!(windows) || t.1 != Screen::Startup).collect();
         let (w, h, gap) = (TAB_W, 28.0, 6.0);

@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#download">Download</a> · <a href="#processes">Processes</a> · <a href="#performance">Performance</a> · <a href="#startup">Startup</a> · <a href="#disks">Disks</a> · <a href="#duplicates">Duplicates</a> · <a href="#build-it-yourself">Build it yourself</a>
+  <a href="#download">Download</a> · <a href="#processes">Processes</a> · <a href="#performance">Performance</a> · <a href="#startup">Startup</a> · <a href="#disks">Disks</a> · <a href="#organize">Organize</a> · <a href="#duplicates">Duplicates</a> · <a href="#build-it-yourself">Build it yourself</a>
 </p>
 
 <p align="center">
@@ -132,13 +132,24 @@ Compare folders, drives, servers and cloud storage to find identical files, what
 
 Files are compared in full. The exceptions are large photos and videos, which are sampled in dozens of spots to save time, and cloud files, which are matched by the checksums the service reports. Turn on **Exact comparison** to read every byte of large photos and videos too.
 
+## Organize
+
+Pick a folder, such as Downloads, and Vantage proposes a place for each loose file in it. You see every move first, untick what should stay, and can undo the last run.
+
+- **Saves from X** go to `Social Media Saves/<account>`.
+- **Existing folders are used first**: a file named after one, or with its course code (CS 101), goes there.
+- **Books** are grouped by series; **pictures** by year, with screenshots apart.
+- **Copies** that are byte for byte the same as a file already there go to `Duplicates`.
+
+It sorts by file names and types; it does not read what is inside a file. It never deletes or overwrites, leaves subfolders where they are, and refuses system folders and code projects.
+
 ## Themes and languages
 
 <p align="center">
   <img src="screenshots/themes.png" alt="The Processes tab in four themes: Cyberpunk, Nord, GitHub Light and Dracula" width="860">
 </p>
 
-Choose from 24 themes in NeoHtop's style, from Catppuccin to Cyberpunk, along with SquirrelDisk's own. Most of the Disks tab is available in 25 languages. The Processes, Performance and Startup tabs, and the newest parts of the Disks tab, are in English only for now.
+Choose from 24 themes in NeoHtop's style, from Catppuccin to Cyberpunk, along with SquirrelDisk's own. Most of the Disks tab is available in 25 languages. The Processes, Performance, Startup and Organize tabs, and the newest parts of the Disks tab, are in English only for now.
 
 ## Build it yourself
 

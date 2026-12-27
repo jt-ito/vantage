@@ -6,6 +6,8 @@
 mod agent;
 mod cli;
 mod delete;
+#[cfg(feature = "gui")]
+mod organize;
 #[cfg(unix)]
 mod ipc;
 mod rclone;

@@ -20,5 +20,6 @@ mod types;
 pub mod procs;
 pub mod performance;
 pub mod startup;
+pub mod organize;
 pub mod lucide;
 pub mod neothemes;

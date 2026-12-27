@@ -1,6 +1,7 @@
 //! Developer hooks driven by environment variables (used for automated
 //! screenshots while developing; inert otherwise).
 //!
+//! * `SQD_ORGANIZE=<path>`   open the Organize tab on a folder
 //! * `SQD_SCAN=<path>`       start scanning a folder at launch
 //! * `SQD_SHOT=<prefix>`     save screenshots as `<prefix>-<n>.bmp`
 //! * `SQD_SHOT_AT=3,8`       seconds after launch at which to shoot
@@ -66,6 +67,11 @@ impl App {
             }
             if std::env::var_os("SQD_FULLSCREEN").is_some() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            }
+            // SQD_ORGANIZE=<folder>: open the Organize tab on it
+            if let Some(p) = std::env::var_os("SQD_ORGANIZE") {
+                self.screen = super::app::Screen::Organize;
+                self.organize.open(p.into(), ctx);
             }
             if let Ok(p) = std::env::var("SQD_SCAN") {
                 if let Some(v) = self.volumes.iter().find(|v| v.mount == p).cloned() {

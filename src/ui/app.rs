@@ -240,6 +240,7 @@ pub enum Screen {
     Processes,
     Startup,
     Performance,
+    Organize,
 }
 
 pub struct DeleteItem {
@@ -314,6 +315,7 @@ pub struct App {
     pub screen: Screen,
     pub procs: super::procs::Procs,
     pub startup: super::startup::Startup,
+    pub organize: super::organize::Organize,
     pub disk_list: super::types::DiskList,
     /// The fast scan of a drive that is being waited for.
     pub fast: Option<(Target, scan::ScanHandle)>,
@@ -523,6 +525,7 @@ impl App {
             screen: Screen::Processes,
             procs: Default::default(),
             startup: Default::default(),
+            organize: Default::default(),
             disk_list: Default::default(),
             fast: None,
             sessions: Vec::new(),
@@ -589,7 +592,7 @@ impl App {
             let due = |every: u64, d: &DockState| d.last.is_none_or(|l| now.duration_since(l).as_millis() as u64 >= every);
             let focus = match self.screen {
                 Screen::Session(i) => self.sessions.get(i).filter(|s| s.is_scanning()),
-                Screen::Home | Screen::Dupes | Screen::Processes | Screen::Startup | Screen::Performance => None,
+                Screen::Home | Screen::Dupes | Screen::Processes | Screen::Startup | Screen::Performance | Screen::Organize => None,
             };
             let scanning = focus.or_else(|| self.sessions.iter().find(|s| s.is_scanning()));
             let frame = if let Some(s) = scanning {
@@ -1012,7 +1015,12 @@ impl eframe::App for App {
         // dropped folders → scan
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if let Some(p) = dropped.into_iter().find(|p| p.is_dir()) {
-            self.start_session(Target::Folder(p));
+            // a folder dropped on the Organize tab is for organizing, not scanning
+            if self.screen == Screen::Organize {
+                self.organize.open(p, &ctx);
+            } else {
+                self.start_session(Target::Folder(p));
+            }
         }
 
         let screen = ctx.content_rect();
@@ -1033,6 +1041,10 @@ impl eframe::App for App {
             }
             Screen::Startup => {
                 self.startup_ui(ui, screen);
+                self.header_bar(ui, screen);
+            }
+            Screen::Organize => {
+                self.organize_ui(ui, screen);
                 self.header_bar(ui, screen);
             }
             Screen::Session(i) => {
@@ -1094,7 +1106,7 @@ impl eframe::App for App {
             || match self.screen {
                 Screen::Session(i) => self.sessions.get(i).is_some_and(|s| if self.settings.chart_style == "treemap" { !s.treemap.settled } else { !s.anim.settled }),
                 Screen::Home => false,
-                Screen::Processes | Screen::Startup | Screen::Performance => false,
+                Screen::Processes | Screen::Startup | Screen::Performance | Screen::Organize => false,
                 Screen::Dupes => self.dupes.as_ref().is_some_and(|d| d.is_scanning()),
             };
         if animating || (self.settings.shader_fx && matches!(self.screen, Screen::Session(_))) {
